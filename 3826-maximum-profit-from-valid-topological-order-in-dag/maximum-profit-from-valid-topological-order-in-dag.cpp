@@ -1,47 +1,106 @@
 class Solution {
 public:
-    int maxProfit(int n, vector<vector<int>>& edges, vector<int>& score) {
-        vector<int> pre(n, 0);
+    int maxProfit(int n, vector<vector<int>>& edges,
+                  vector<int>& score) {
 
-        for (const auto& e : edges)
+        vector<int> pre(n, 0), adj(n, 0);
+        vector<int> order(n);
+
+        iota(order.begin(), order.end(), 0);
+
+        sort(order.begin(), order.end(), [&](int a, int b) {
+            return score[a] < score[b];
+        });
+
+        for (auto& e : edges) {
             pre[e[1]] |= 1 << e[0];
-
-        if (edges.empty()) {
-            sort(score.begin(), score.end());
-            int ans = 0;
-            for (int i = 0; i < n; ++i)
-                ans += score[i] * (i + 1);
-            return ans;
+            adj[e[0]] |= 1 << e[1];
         }
 
-        const int full = (1 << n) - 1;
-        vector<int> dp(full + 1, -1);
-        dp[0] = 0;
+        int full = (1 << n) - 1;
 
-        for (int mask = 0; mask < full; ++mask) {
-            if (dp[mask] < 0)
-                continue;
+        int mask = 0, upper = 0;
+        bool valid = true;
 
-            int pos = __builtin_popcount(mask) + 1;
-            int remaining = full ^ mask;
-            int curr = dp[mask];
+        for (int p = 0; p < n; ++p) {
+            int u = order[p];
 
-            while (remaining) {
-                int bit = remaining & -remaining;
-                remaining ^= bit;
+            upper += score[u] * (p + 1);
 
-                int i = __builtin_ctz(bit);
+            if ((mask & pre[u]) != pre[u])
+                valid = false;
 
-                if ((mask & pre[i]) == pre[i]) {
-                    int next = mask | bit;
-                    int profit = curr + score[i] * pos;
+            mask |= 1 << u;
+        }
 
-                    if (profit > dp[next])
-                        dp[next] = profit;
-                }
+        if (valid)
+            return upper;
+
+        for (int k = 0; k < n; ++k)
+            for (int i = 0; i < n; ++i)
+                if (adj[i] & (1 << k))
+                    adj[i] |= adj[k];
+
+        int forcedLoss = 0;
+        vector<int> lower(n, 0);
+
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                if (score[j] >= score[i])
+                    continue;
+
+                if (adj[i] & (1 << j))
+                    forcedLoss += score[i] - score[j];
+                else
+                    lower[i] |= 1 << j;
             }
         }
 
-        return dp[full];
+        unordered_map<int, int> memo;
+
+        auto dfs = [&](auto&& self, int rem) -> int {
+            if (!rem)
+                return 0;
+
+            auto it = memo.find(rem);
+            if (it != memo.end())
+                return it->second;
+
+            int best = INT_MAX;
+
+            for (int i : order) {
+                int bit = 1 << i;
+
+                if (!(rem & bit) || (pre[i] & rem))
+                    continue;
+
+                int conflict = lower[i] & rem;
+
+                if (!conflict) {
+                    int ans = self(self, rem ^ bit);
+                    memo[rem] = ans;
+                    return ans;
+                }
+
+                int loss = 0;
+
+                while (conflict) {
+                    int j = __builtin_ctz(conflict);
+                    conflict &= conflict - 1;
+                    loss += score[i] - score[j];
+                }
+
+                if (loss >= best)
+                    continue;
+
+                best = min(best,
+                           loss + self(self, rem ^ bit));
+            }
+
+            memo[rem] = best;
+            return best;
+        };
+
+        return upper - forcedLoss - dfs(dfs, full);
     }
 };
